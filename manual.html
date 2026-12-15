@@ -254,7 +254,7 @@
   <button class="nav-btn" onclick="showSection('report', this)">日報</button>
   <button class="nav-btn" onclick="showSection('shift', this)">シフト</button>
   <button class="nav-btn" onclick="showSection('check', this)">勤怠確認</button>
-  <button class="nav-btn" onclick="showSection('sns', this)">SNS動画施策</button>
+  <button class="nav-btn" onclick="showSection('sns', this)">SNS動画・口コミ</button>
   <button class="nav-btn" onclick="showSection('other', this)">その他</button>
   <button class="nav-btn" onclick="showSection('faq', this)">FAQ</button>
 </div>
@@ -415,6 +415,28 @@
       <div class="note">休憩時間（60分）は自動的に控除されます。</div>
     </div>
 
+    <div class="card" id="guide-pay">
+      <div class="card-title">🧭 ガイドの方の給与計算</div>
+      <p>ガイドもドライバーと同じ手順で出勤・退勤の打刻をします。ただし給与は打刻した時間ではなく、<strong>1ツアー＝4時間</strong>で計算します。休憩の控除はありません。</p>
+      <table>
+        <tr><th>出勤〜退勤（見なし時刻）</th><th>ツアー数</th><th>計算する時間</th></tr>
+        <tr><td>6時間以下</td><td>1ツアー</td><td>4時間</td></tr>
+        <tr><td>6時間を超える（午前・午後）</td><td>2ツアー</td><td>8時間</td></tr>
+      </table>
+      <div class="bubble-wrap clearfix">
+        <div class="bubble-label">ガイドの退勤メッセージ</div>
+        <div class="bubble bot">《退勤》山田 花子さん
+打刻時刻：17:10
+見なし時刻：17:00（切り捨て）
+ツアー：2本（1ツアー＝4時間）
+支給対象：8時間0分
+※ツアー数が違う場合は管理者へご連絡ください。</div>
+      </div>
+      <div class="note"><strong>ツアー数が違うとき：</strong>自動判定と実際のツアー数が違う日は、管理者へご連絡ください。管理者がその日のツアー数を修正します。</div>
+      <div class="tip"><strong>交通費：</strong>ガイドの交通費は人ごとの実費です。出勤時のメッセージには、登録されている基本の金額が表示されます。行き先によって金額が違う日は、実際の金額を管理者へ伝えてください。管理者がその日の金額を修正します。</div>
+      <div class="tip"><strong>口コミ：</strong>お客様の口コミ（レビュー）1件につき<strong>500円</strong>を加算します。口コミはツアーの数日後に付くため、件数は<strong>月ごとに管理者が入力</strong>します。ご自身での入力や報告は不要です。SNS動画施策の報酬とは別に支払われます。</div>
+    </div>
+
   </div>
 
   <!-- 日報 -->
@@ -532,7 +554,7 @@
           <div class="action-icon">📈</div>
           <div class="action-text">
             <strong>月間サマリー</strong>
-            <span>出勤日数・総労働時間・給与目安</span>
+            <span>出勤日数・総労働時間・給与目安（ガイドは口コミの加算も含みます。例：「口コミ7件（+¥3,500）含む」）</span>
           </div>
         </li>
         <li class="action-item">
@@ -617,6 +639,19 @@
       </table>
     </div>
 
+
+    <div class="card">
+      <div class="card-title">⭐ 口コミ加算（ガイド）</div>
+      <p>お客様の口コミ（レビュー）1件につき<strong>500円</strong>を加算します。SNS動画施策とは<strong>別の制度</strong>で、両方の対象になる場合はそれぞれ支払われます。</p>
+      <table>
+        <tr><th>項目</th><th>内容</th></tr>
+        <tr><td>対象</td><td>ガイド</td></tr>
+        <tr><td>金額</td><td>口コミ1件につき500円</td></tr>
+        <tr><td>件数の入力</td><td>月ごとに管理者が入力（ご本人の報告・入力は不要）</td></tr>
+        <tr><td>確認方法</td><td>勤怠確認画面の「今月の給与見込み」に「口コミ○件（+¥○○）含む」と表示</td></tr>
+      </table>
+      <div class="note">口コミはツアーの数日後に付くため、月の途中ではまだ反映されていないことがあります。件数が違うと思う場合は管理者へご連絡ください。</div>
+    </div>
   </div>
 
   <!-- その他 -->
@@ -691,6 +726,16 @@
       <div class="faq-a">公式LINEに「退勤申告 18:00」の形式で送信してください。続けて、打刻忘れの理由を入力します。管理者が承認すると退勤時刻が確定されます。
 「退勤忘れました」などの自然文は受付けられません。必ず「退勤申告 HH:MM」の形式で送信してください。
 却下された場合は再度申請できます。</div>
+    </div>
+
+    <div class="faq-item">
+      <div class="faq-q" onclick="toggleFaq(this)">（ガイド）口コミの加算はいつ反映されますか？</div>
+      <div class="faq-a">口コミの件数は、月ごとに管理者が入力します。入力されると、勤怠確認画面の「今月の給与見込み」に「口コミ○件（+¥○○）含む」と表示されます。月の途中では、まだ反映されていないことがあります。件数に心当たりの違いがある場合は管理者へご連絡ください。</div>
+    </div>
+
+    <div class="faq-item">
+      <div class="faq-q" onclick="toggleFaq(this)">（ガイド）ツアー数や交通費が実際と違う</div>
+      <div class="faq-a">ツアー数は出勤から退勤までの時間で自動判定し、交通費は登録済みの基本の金額が入ります。実際と違う日は、日付と正しいツアー数・金額を管理者へご連絡ください。管理者が修正します。</div>
     </div>
 
     <div class="faq-item">
