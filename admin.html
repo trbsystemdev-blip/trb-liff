@@ -267,6 +267,7 @@
                 <th>名前</th>
                 <th>役職</th>
                 <th>時給（円）</th>
+                <th>基本交通費（円/日）</th>
                 <th>状態</th>
                 <th>操作</th>
               </tr>
@@ -349,11 +350,12 @@
                 <th>基本給合計</th>
                 <th>リザーブ合計</th>
                 <th>交通費合計</th>
+                <th>口コミ（件数×500円）</th>
                 <th>月給合計</th>
               </tr>
             </thead>
             <tbody id="monthlyTableBody">
-              <tr><td colspan="9" class="loading">月を選択して「表示」を押してください</td></tr>
+              <tr><td colspan="10" class="loading">月を選択して「表示」を押してください</td></tr>
             </tbody>
           </table>
         </div>
@@ -699,7 +701,7 @@
   function renderStaffTable() {
     const tbody = document.getElementById('staffTableBody');
     if (!staffData.length) {
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#999;">スタッフが登録されていません</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#999;">スタッフが登録されていません</td></tr>';
       return;
     }
     tbody.innerHTML = staffData.map((u, idx) => {
@@ -730,6 +732,11 @@
         <td>
           <input class="wage-input" type="number" id="wageInput_${idx}" data-uid="${u.line_uid}" value="${u.hourly_wage || 0}" min="0" max="99999" step="10">
           <span style="font-size:12px;color:#666;"> 円/時</span>
+        </td>
+        <td>
+          <input class="wage-input" type="number" id="transportInput_${idx}" data-uid="${u.line_uid}" value="${Number.isInteger(u.transport_fee) ? u.transport_fee : ''}" placeholder="500" min="0" max="100000" step="1">
+          <button class="btn btn-sm" data-idx="${idx}" onclick="saveTransportFee(this)">交通費保存</button>
+          <div style="font-size:11px;color:#888;">空欄＝一律500円。打刻時にこの額が入り、違う日は勤怠記録の修正で直せます。</div>
         </td>
         <td>${stateLabel}</td>
         <td style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
@@ -772,6 +779,29 @@
     } finally {
       btn.disabled = false;
       btn.textContent = '保存';
+    }
+  }
+
+  async function saveTransportFee(btn) {
+    const idx = btn.getAttribute('data-idx');
+    const input = document.getElementById(`transportInput_${idx}`);
+    const lineUid = input.getAttribute('data-uid');
+    const raw = input.value.trim();
+    if (raw !== '' && (!/^\d+$/.test(raw) || parseInt(raw, 10) > 100000)) { alert('交通費は0〜100000円の整数で入力してください（空欄で一律500円に戻ります）'); return; }
+    btn.disabled = true;
+    try {
+      const d = await apiPost('/api/admin/updateTransportFee', { lineUid: lineUid, transportFee: raw });
+      if (d.success) {
+        staffData[idx].transport_fee = d.transportFee;
+        input.classList.add('saved');
+        setTimeout(() => input.classList.remove('saved'), 3000);
+      } else {
+        alert('保存失敗: ' + (d.error || '不明なエラー'));
+      }
+    } catch(e) {
+      alert('通信エラー: ' + e.message);
+    } finally {
+      btn.disabled = false;
     }
   }
 
@@ -913,7 +943,7 @@
         <td>${r.rain ? `<span class="status-ok">+${r.rain.toLocaleString()}円</span>` : '-'}</td>
         <td>${r.transport.toLocaleString()}円</td>
         <td><strong>${r.dayPay.toLocaleString()}円</strong></td>
-        <td><button class="btn btn-sm" style="background:#6c757d;color:#fff;padding:4px 8px;font-size:11px;" onclick="openEditModal('${r.id}','${reserveOnly ? '' : r.clockIn}','${reserveOnly ? '' : (r.clockOut !== '-' ? r.clockOut : '')}','${r.date}','${r.name}')">${editLabel}</button></td>
+        <td><button class="btn btn-sm" style="background:#6c757d;color:#fff;padding:4px 8px;font-size:11px;" onclick="openEditModal('${r.id}')">${editLabel}</button></td>
       </tr>`;
     }).join('');
   }
@@ -957,23 +987,48 @@
   function renderMonthlyTable() {
     const tbody = document.getElementById('monthlyTableBody');
     if (!monthlyData.length) {
-      tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#999;">データがありません</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#999;">データがありません</td></tr>';
       return;
     }
-    tbody.innerHTML = monthlyData.map(s => {
+    tbody.innerHTML = monthlyData.map((s, idx) => {
       const roleClass = roleBadgeClass(s.role);
+      const reviewCell = s.isGuide
+        ? `<input class="wage-input" type="number" id="reviewInput_${idx}" value="${s.reviewCount || 0}" min="0" max="1000" step="1" style="width:70px;"> 件
+           <button class="btn btn-sm" data-idx="${idx}" onclick="saveReviewCount(this)">保存</button>
+           <div style="font-size:11px;color:#666;">+${(s.reviewBonus || 0).toLocaleString()}円</div>`
+        : '-';
       return `<tr>
         <td><strong>${s.name}</strong></td>
         <td><span class="badge ${roleClass}">${s.role || '-'}</span></td>
         <td style="text-align:center;">${s.workDays}日</td>
-        <td>${s.totalWorkHours}</td>
+        <td>${s.totalWorkHours}${s.isGuide ? `<div style="font-size:11px;color:#666;">${s.totalTours}ツアー</div>` : ''}</td>
         <td>${s.hourlyWage.toLocaleString()}円</td>
         <td>${s.totalBasePay.toLocaleString()}円</td>
         <td>${s.totalRain ? `<span class="status-ok">+${s.totalRain.toLocaleString()}円</span>` : '-'}</td>
         <td>${s.totalTransport.toLocaleString()}円</td>
+        <td>${reviewCell}</td>
         <td><strong style="font-size:15px;">${s.totalPay.toLocaleString()}円</strong></td>
       </tr>`;
     }).join('');
+  }
+
+  // ガイドの口コミ件数（月ごと）を保存して集計を再表示する
+  async function saveReviewCount(btn) {
+    const idx = btn.getAttribute('data-idx');
+    const s = monthlyData[idx];
+    const raw = document.getElementById(`reviewInput_${idx}`).value.trim();
+    if (!/^\d+$/.test(raw) || parseInt(raw, 10) > 1000) { alert('口コミ件数は0〜1000の整数で入力してください'); return; }
+    const ym = document.getElementById('monthlyMonth').value;
+    btn.disabled = true;
+    try {
+      const d = await apiPost('/api/admin/review-counts', { lineUid: s.lineUid, ym: ym, reviewCount: raw });
+      if (!d.success) { alert('保存失敗: ' + (d.error || '不明なエラー')); return; }
+      await loadMonthlySummary();
+    } catch(e) {
+      alert('通信エラー: ' + e.message);
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   function renderMonthlySummaryCards() {
@@ -992,8 +1047,8 @@
 
   function exportMonthlyCSV() {
     if (!monthlyData.length) { alert('先にデータを表示してください'); return; }
-    const headers = ['名前','役職','出勤日数','総労働時間','時給','基本給合計','リザーブ合計','交通費合計','月給合計'];
-    const rows = monthlyData.map(s => [s.name, s.role, s.workDays, s.totalWorkHours, s.hourlyWage, s.totalBasePay, s.totalRain, s.totalTransport, s.totalPay]);
+    const headers = ['名前','役職','出勤日数','総労働時間','ツアー数','時給','基本給合計','リザーブ合計','交通費合計','口コミ件数','口コミ加算','月給合計'];
+    const rows = monthlyData.map(s => [s.name, s.role, s.workDays, s.totalWorkHours, s.isGuide ? s.totalTours : '', s.hourlyWage, s.totalBasePay, s.totalRain, s.totalTransport, s.isGuide ? s.reviewCount : '', s.isGuide ? s.reviewBonus : '', s.totalPay]);
     downloadCSV('月次レポート_' + document.getElementById('monthlyMonth').value, headers, rows);
   }
 
@@ -1087,11 +1142,17 @@
   // --- 勤怠修正モーダル ---
   let editTargetId = null;
 
-  function openEditModal(id, clockIn, clockOut, date, name) {
+  function openEditModal(id) {
+    const r = attData.find(x => String(x.id) === String(id));
+    if (!r) return;
     editTargetId = id;
-    document.getElementById('editModalTitle').textContent = `${date} ${name}さんの打刻修正`;
-    document.getElementById('editClockIn').value = clockIn !== '-' ? clockIn : '';
-    document.getElementById('editClockOut').value = clockOut || '';
+    const reserveOnly = r.reserveOnly === true;
+    document.getElementById('editModalTitle').textContent = `${r.date} ${r.name}さんの打刻修正`;
+    document.getElementById('editClockIn').value = (!reserveOnly && r.clockIn !== '-') ? r.clockIn : '';
+    document.getElementById('editClockOut').value = (!reserveOnly && r.clockOut !== '-') ? r.clockOut : '';
+    document.getElementById('editTransport').value = reserveOnly ? '' : r.transportRaw;
+    document.getElementById('editTourRow').style.display = r.isGuide ? 'block' : 'none';
+    document.getElementById('editTourCount').value = (r.isGuide && r.tourCountManual) ? String(r.tourCount) : '';
     document.getElementById('editModal').style.display = 'flex';
   }
 
@@ -1104,14 +1165,21 @@
     if (!editTargetId) return;
     const clockIn = document.getElementById('editClockIn').value.trim();
     const clockOut = document.getElementById('editClockOut').value.trim();
-    if (!clockIn && !clockOut) { alert('出勤または退勤時刻を入力してください'); return; }
+    const target = attData.find(x => String(x.id) === String(editTargetId)) || {};
+    const transportRaw = document.getElementById('editTransport').value.trim();
+    // 交通費は値が変わったときだけ送る
+    const transportation = (transportRaw !== '' && parseInt(transportRaw, 10) !== target.transportRaw) ? transportRaw : undefined;
+    const tourCount = target.isGuide ? (document.getElementById('editTourCount').value || undefined) : undefined;
+    if (!clockIn && !clockOut && transportation === undefined && tourCount === undefined) { alert('修正する項目を入力してください'); return; }
     const btn = document.getElementById('editSaveBtn');
     btn.disabled = true;
     btn.textContent = '保存中...';
     const d = await apiPost('/api/admin/updateAttendance', {
       attendanceId: editTargetId,
       clockIn: clockIn || undefined,
-      clockOut: clockOut || undefined
+      clockOut: clockOut || undefined,
+      transportation: transportation,
+      tourCount: tourCount
     });
     btn.disabled = false;
     btn.textContent = '保存';
@@ -1559,6 +1627,22 @@
       <label style="display:block;font-size:13px;font-weight:600;color:#555;margin-bottom:6px;">退勤時刻（実打刻時刻を入力）</label>
       <input type="time" id="editClockOut" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;font-size:15px;box-sizing:border-box;">
       <div style="font-size:11px;color:#888;margin-top:4px;">丸め処理：入力時刻を切り捨てて保存します</div>
+    </div>
+    <div style="margin-bottom:16px;">
+      <label style="display:block;font-size:13px;font-weight:600;color:#555;margin-bottom:6px;">この日の交通費（円）</label>
+      <input type="number" id="editTransport" min="0" max="100000" step="1" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;font-size:15px;box-sizing:border-box;">
+      <div style="font-size:11px;color:#888;margin-top:4px;">行き先で実費が違う日だけ直してください</div>
+    </div>
+    <div id="editTourRow" style="margin-bottom:24px;display:none;">
+      <label style="display:block;font-size:13px;font-weight:600;color:#555;margin-bottom:6px;">ツアー数（ガイド・1ツアー＝4時間）</label>
+      <select id="editTourCount" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;font-size:15px;box-sizing:border-box;">
+        <option value="">自動判定のまま（6時間超で2ツアー）</option>
+        <option value="0">0ツアー</option>
+        <option value="1">1ツアー（4時間）</option>
+        <option value="2">2ツアー（8時間）</option>
+        <option value="3">3ツアー（12時間）</option>
+      </select>
+      <div style="font-size:11px;color:#888;margin-top:4px;">選ぶとその日のツアー数を確定し、再計算でも変わりません</div>
     </div>
     <div style="display:flex;gap:10px;">
       <button id="editSaveBtn" onclick="saveAttendanceEdit()" style="flex:1;padding:12px;background:#1a2340;color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;">保存</button>
