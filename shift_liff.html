@@ -166,10 +166,6 @@
         restrictShiftForm("このスタッフ登録は無効化されています。シフト希望は送信できません。");
         return;
       }
-      if (data.user.role === "ガイド") {
-        restrictShiftForm("ガイドはシフト希望を利用できません。シフト希望はドライバー役職の方が提出します。");
-        return;
-      }
       shiftSubmissionAllowed = true;
       renderCalendar();
     } catch (err) {
