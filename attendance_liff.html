@@ -199,7 +199,9 @@
     document.getElementById("totalHours").textContent = s.totalWorkHours || "0時間0分";
     document.getElementById("hourlyWage").textContent = data.hourlyWage ? "¥" + data.hourlyWage.toLocaleString() : "未設定";
     document.getElementById("totalPay").textContent = "¥" + (s.totalPay || 0).toLocaleString();
-    document.getElementById("payBreakdown").textContent = "交通費・各種手当含む";
+    document.getElementById("payBreakdown").textContent = s.reviewCount
+      ? "交通費・各種手当・口コミ" + s.reviewCount + "件（+¥" + (s.reviewBonus || 0).toLocaleString() + "）含む"
+      : "交通費・各種手当含む";
 
     // 今日の打刻
     if (data.today && data.today.clockIn) {
