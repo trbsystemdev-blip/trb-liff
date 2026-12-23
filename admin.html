@@ -61,7 +61,9 @@
     .tab.active { color: #0f3460; border-bottom-color: #0f3460; font-weight: 700; }
 
     /* コンテンツ */
-    .content { padding: 20px; max-width: 1200px; margin: 0 auto; }
+    .content { padding: 20px; max-width: 1440px; margin: 0 auto; }
+    /* 操作ボタンは1行に並べる。td自体をflexにすると表のセルでなくなり、区切り線がずれるため内側のdivで並べる */
+    .row-actions { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
     .tab-content { display: none; }
     .tab-content.active { display: block; }
 
@@ -736,16 +738,16 @@
         <td>
           <input class="wage-input" type="number" id="transportInput_${idx}" data-uid="${u.line_uid}" value="${Number.isInteger(u.transport_fee) ? u.transport_fee : ''}" placeholder="500" min="0" max="100000" step="1">
           <button class="btn btn-sm" data-idx="${idx}" onclick="saveTransportFee(this)">交通費保存</button>
-          <div style="font-size:11px;color:#888;">空欄＝一律500円。打刻時にこの額が入り、違う日は勤怠記録の修正で直せます。</div>
+          <div style="font-size:11px;color:#888;white-space:normal;max-width:240px;">空欄＝一律500円。違う日は勤怠記録の修正で直せます。</div>
         </td>
         <td>${stateLabel}</td>
-        <td style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <td><div class="row-actions">
           <button class="btn btn-primary btn-sm" data-idx="${idx}" onclick="saveWage(this)">保存</button>
           <span class="saved-badge" id="savedBadge_${idx}">✓ 保存済み</span>
           <button class="btn btn-sm" data-idx="${idx}" onclick="openStaffActionModal(this.dataset.idx, 'role-update')">役職変更</button>
           ${resetBtn}
           ${staffActionButtons}
-        </td>
+        </div></td>
       </tr>`;
     }).join('');
   }
