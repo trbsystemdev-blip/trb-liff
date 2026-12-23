@@ -34,6 +34,8 @@
 
     /* メイン画面 */
     #mainScreen { display: none; }
+    /* ログイン保持中は、再読み込みの瞬間にもログイン画面を出さない */
+    .has-session #loginScreen { display: none; }
     .header {
       background: linear-gradient(135deg, #1a1a2e, #0f3460);
       color: white; padding: 16px 24px;
@@ -219,6 +221,13 @@
       .tab { padding: 12px 14px; font-size: 13px; }
     }
   </style>
+  <script>
+    try {
+      if (Number(JSON.parse(localStorage.getItem('trbAdminSession')).expiresAt) > Date.now()) {
+        document.documentElement.classList.add('has-session');
+      }
+    } catch (e) {}
+  </script>
 </head>
 <body>
 
@@ -580,7 +589,7 @@
 
 <script>
   const API_BASE = 'https://trb-backend.vercel.app';
-  let adminPassword = '';
+  let adminToken = '';
   let staffData = [];
   let attData = [];
   let monthlyData = [];
@@ -592,56 +601,85 @@
   let snsBankOriginalTimer = null;
   let snsBankPasswordConfigured = false;
 
-  // --- ログイン（sessionStorageでページリロード後も維持） ---
-  function doLogin() {
+  // --- ログイン（パスワードは保存せず、期限つきトークンだけをブラウザに保存する） ---
+  const SESSION_KEY = 'trbAdminSession';
+
+  function readSavedSession() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SESSION_KEY));
+      if (saved && saved.token && Number(saved.expiresAt) > Date.now()) return saved;
+    } catch (e) {}
+    return null;
+  }
+
+  function clearSavedSession() {
+    adminToken = '';
+    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+  }
+
+  async function doLogin() {
+    const errorEl = document.getElementById('loginError');
     const pw = document.getElementById('passwordInput').value.trim();
-    if (!pw) { document.getElementById('loginError').textContent = 'パスワードを入力してください'; return; }
-    fetch(`${API_BASE}/api/admin/users?adminPassword=${encodeURIComponent(pw)}`)
-      .then(r => r.json())
-      .then(d => {
-        if (d.success) {
-          adminPassword = pw;
-          sessionStorage.setItem('adminPw', pw);
-          showMain();
-        } else {
-          document.getElementById('loginError').textContent = 'パスワードが違います';
-        }
-      })
-      .catch(() => {
-        document.getElementById('loginError').textContent = 'サーバーに接続できません';
+    if (!pw) { errorEl.textContent = 'パスワードを入力してください'; return; }
+    errorEl.textContent = '';
+    try {
+      const r = await fetch(`${API_BASE}/api/admin/session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminPassword: pw })
       });
+      if (r.status === 404) { errorEl.textContent = 'サーバー側（trb-backend）の更新がまだ反映されていません'; return; }
+      const d = await r.json();
+      if (!d.success) { errorEl.textContent = 'パスワードが違います'; return; }
+      adminToken = d.token;
+      try { localStorage.setItem(SESSION_KEY, JSON.stringify({ token: d.token, expiresAt: d.expiresAt })); } catch (e) {}
+      document.getElementById('passwordInput').value = '';
+      showMain();
+    } catch (e) {
+      errorEl.textContent = 'サーバーに接続できません';
+    }
   }
 
   function doLogout() {
-    adminPassword = '';
-    sessionStorage.removeItem('adminPw');
-    document.getElementById('mainScreen').style.display = 'none';
-    document.getElementById('loginScreen').style.display = 'flex';
-    document.getElementById('passwordInput').value = '';
+    clearSavedSession();
+    location.reload(); // 表示中の給与などのデータも画面から消す
+  }
+
+  // 期限切れ・パスワード変更でトークンが無効になったとき、ログイン画面に戻す
+  function handleSessionExpired() {
+    clearSavedSession();
+    try { sessionStorage.setItem('trbAdminNotice', 'ログインの有効期限が切れました。もう一度ログインしてください'); } catch (e) {}
+    location.reload();
+    return new Promise(() => {}); // 再読み込みされるまで、後続の処理を止める
   }
 
   function showMain() {
+    document.documentElement.classList.remove('has-session');
     document.getElementById('loginScreen').style.display = 'none';
     document.getElementById('mainScreen').style.display = 'block';
     initDashboard();
   }
 
-  // ページ読み込み時にsessionStorageを確認して自動ログイン
-  window.addEventListener('load', () => {
-    const saved = sessionStorage.getItem('adminPw');
+  // ページ読み込み時、有効なトークンがあればそのままダッシュボードを開く
+  document.addEventListener('DOMContentLoaded', () => {
+    try { sessionStorage.removeItem('adminPw'); } catch (e) {} // 旧版が保存していたパスワードを消す
+    const saved = readSavedSession();
     if (saved) {
-      fetch(`${API_BASE}/api/admin/users?adminPassword=${encodeURIComponent(saved)}`)
-        .then(r => r.json())
-        .then(d => {
-          if (d.success) {
-            adminPassword = saved;
-            showMain();
-          } else {
-            sessionStorage.removeItem('adminPw');
-          }
-        })
-        .catch(() => {});
+      adminToken = saved.token;
+      showMain();
+      return;
     }
+    document.documentElement.classList.remove('has-session');
+    clearSavedSession();
+    try {
+      document.getElementById('loginError').textContent = sessionStorage.getItem('trbAdminNotice') || '';
+      sessionStorage.removeItem('trbAdminNotice');
+    } catch (e) {}
+  });
+
+  // 別のタブでログアウトしたら、このタブもログイン画面に戻す
+  window.addEventListener('storage', e => {
+    if (e.key === SESSION_KEY && !e.newValue && adminToken) location.reload();
   });
 
   // --- 初期化 ---
@@ -668,18 +706,25 @@
   }
 
   // --- API呼び出しヘルパー ---
+  async function apiRequest(path, options = {}) {
+    const r = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers: { ...options.headers, 'Authorization': `Bearer ${adminToken}` }
+    });
+    const d = await r.json();
+    // 口座原本や再入力パスワードの間違い（同じ401）とは、codeで区別する
+    if (r.status === 401 && d.code === 'ADMIN_AUTH_REQUIRED') return handleSessionExpired();
+    return d;
+  }
   async function apiGet(path) {
-    const sep = path.includes('?') ? '&' : '?';
-    const r = await fetch(`${API_BASE}${path}${sep}adminPassword=${encodeURIComponent(adminPassword)}`);
-    return r.json();
+    return apiRequest(path);
   }
   async function apiPost(path, body) {
-    const r = await fetch(`${API_BASE}${path}`, {
+    return apiRequest(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...body, adminPassword })
+      body: JSON.stringify(body || {})
     });
-    return r.json();
   }
 
   // --- スタッフ管理 ---
