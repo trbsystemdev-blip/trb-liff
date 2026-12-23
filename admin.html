@@ -1001,7 +1001,7 @@
         <td><strong>${s.name}</strong></td>
         <td><span class="badge ${roleClass}">${s.role || '-'}</span></td>
         <td style="text-align:center;">${s.workDays}日</td>
-        <td>${s.totalWorkHours}${s.isGuide ? `<div style="font-size:11px;color:#666;">${s.totalTours}ツアー</div>` : ''}</td>
+        <td>${s.totalWorkHours}${s.isGuide ? `<div style="font-size:11px;color:#666;">昼${s.totalTours}回・ナイト${s.totalNightTours}回${s.totalExtraMin ? `・他${Math.floor(s.totalExtraMin/60)}h${s.totalExtraMin%60}m` : ''}</div>` : ''}</td>
         <td>${s.hourlyWage.toLocaleString()}円</td>
         <td>${s.totalBasePay.toLocaleString()}円</td>
         <td>${s.totalRain ? `<span class="status-ok">+${s.totalRain.toLocaleString()}円</span>` : '-'}</td>
@@ -1047,8 +1047,8 @@
 
   function exportMonthlyCSV() {
     if (!monthlyData.length) { alert('先にデータを表示してください'); return; }
-    const headers = ['名前','役職','出勤日数','総労働時間','ツアー数','時給','基本給合計','リザーブ合計','交通費合計','口コミ件数','口コミ加算','月給合計'];
-    const rows = monthlyData.map(s => [s.name, s.role, s.workDays, s.totalWorkHours, s.isGuide ? s.totalTours : '', s.hourlyWage, s.totalBasePay, s.totalRain, s.totalTransport, s.isGuide ? s.reviewCount : '', s.isGuide ? s.reviewBonus : '', s.totalPay]);
+    const headers = ['名前','役職','出勤日数','総労働時間','昼ツアー数','ナイトツアー数','ツアー以外（分）','時給','基本給合計','リザーブ合計','交通費合計','口コミ件数','口コミ加算','月給合計'];
+    const rows = monthlyData.map(s => [s.name, s.role, s.workDays, s.totalWorkHours, s.isGuide ? s.totalTours : '', s.isGuide ? s.totalNightTours : '', s.isGuide ? s.totalExtraMin : '', s.hourlyWage, s.totalBasePay, s.totalRain, s.totalTransport, s.isGuide ? s.reviewCount : '', s.isGuide ? s.reviewBonus : '', s.totalPay]);
     downloadCSV('月次レポート_' + document.getElementById('monthlyMonth').value, headers, rows);
   }
 
@@ -1152,8 +1152,19 @@
     document.getElementById('editClockOut').value = (!reserveOnly && r.clockOut !== '-') ? r.clockOut : '';
     document.getElementById('editTransport').value = reserveOnly ? '' : r.transportRaw;
     document.getElementById('editTourRow').style.display = r.isGuide ? 'block' : 'none';
-    document.getElementById('editTourCount').value = (r.isGuide && r.tourCountManual) ? String(r.tourCount) : '';
+    // ガイドは今の内訳を初期値にする。変えた項目があれば内訳を確定として保存する。
+    document.getElementById('editTourCount').value = r.isGuide && Number.isInteger(r.tourCount) ? String(r.tourCount) : '0';
+    document.getElementById('editNightTourCount').value = r.isGuide && Number.isInteger(r.nightTourCount) ? String(r.nightTourCount) : '0';
+    document.getElementById('editExtraTime').value = r.isGuide ? formatExtraTime(r.extraMinutes) : '';
+    document.getElementById('editTourStatus').textContent = r.isGuide
+      ? (r.tourCountManual ? '現在：管理者が確定した内訳' : '現在：自動判定（退勤19:30以降でナイト1回。昼は出勤〜退勤（ナイトの日は〜18:00）が6時間超で2回）')
+      : '';
     document.getElementById('editModal').style.display = 'flex';
+  }
+
+  function formatExtraTime(min) {
+    const m = Number.isInteger(min) ? min : 0;
+    return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
   }
 
   function closeEditModal() {
@@ -1169,7 +1180,19 @@
     const transportRaw = document.getElementById('editTransport').value.trim();
     // 交通費は値が変わったときだけ送る
     const transportation = (transportRaw !== '' && parseInt(transportRaw, 10) !== target.transportRaw) ? transportRaw : undefined;
-    const tourCount = target.isGuide ? (document.getElementById('editTourCount').value || undefined) : undefined;
+    let tourCount, nightTourCount, extraMinutes;
+    if (target.isGuide) {
+      const day = document.getElementById('editTourCount').value;
+      const night = document.getElementById('editNightTourCount').value;
+      const extra = document.getElementById('editExtraTime').value.trim() || '0:00';
+      if (!/^\d{1,2}[:：][0-5]\d$/.test(extra) && !/^\d+$/.test(extra)) { alert('ツアー以外の時間は「1:30」の形で入力してください'); return; }
+      const curDay = Number.isInteger(target.tourCount) ? target.tourCount : 0;
+      const curNight = Number.isInteger(target.nightTourCount) ? target.nightTourCount : 0;
+      const curExtra = formatExtraTime(target.extraMinutes);
+      if (target.tourCountManual || parseInt(day, 10) !== curDay || parseInt(night, 10) !== curNight || extra !== curExtra) {
+        tourCount = day; nightTourCount = night; extraMinutes = extra;
+      }
+    }
     if (!clockIn && !clockOut && transportation === undefined && tourCount === undefined) { alert('修正する項目を入力してください'); return; }
     const btn = document.getElementById('editSaveBtn');
     btn.disabled = true;
@@ -1179,7 +1202,9 @@
       clockIn: clockIn || undefined,
       clockOut: clockOut || undefined,
       transportation: transportation,
-      tourCount: tourCount
+      tourCount: tourCount,
+      nightTourCount: nightTourCount,
+      extraMinutes: extraMinutes
     });
     btn.disabled = false;
     btn.textContent = '保存';
@@ -1634,15 +1659,23 @@
       <div style="font-size:11px;color:#888;margin-top:4px;">行き先で実費が違う日だけ直してください</div>
     </div>
     <div id="editTourRow" style="margin-bottom:24px;display:none;">
-      <label style="display:block;font-size:13px;font-weight:600;color:#555;margin-bottom:6px;">ツアー数（ガイド・1ツアー＝4時間）</label>
-      <select id="editTourCount" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;font-size:15px;box-sizing:border-box;">
-        <option value="">自動判定のまま（6時間超で2ツアー）</option>
-        <option value="0">0ツアー</option>
-        <option value="1">1ツアー（4時間）</option>
-        <option value="2">2ツアー（8時間）</option>
-        <option value="3">3ツアー（12時間）</option>
+      <div id="editTourStatus" style="font-size:12px;color:#00695c;margin-bottom:8px;"></div>
+      <label style="display:block;font-size:13px;font-weight:600;color:#555;margin-bottom:6px;">昼ツアー（午前・午後／1回＝4時間）</label>
+      <select id="editTourCount" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;font-size:15px;box-sizing:border-box;margin-bottom:10px;">
+        <option value="0">0回</option>
+        <option value="1">1回（4時間）</option>
+        <option value="2">2回（8時間）</option>
+        <option value="3">3回（12時間）</option>
       </select>
-      <div style="font-size:11px;color:#888;margin-top:4px;">選ぶとその日のツアー数を確定し、再計算でも変わりません</div>
+      <label style="display:block;font-size:13px;font-weight:600;color:#555;margin-bottom:6px;">ナイトツアー（1回＝2時間30分）</label>
+      <select id="editNightTourCount" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;font-size:15px;box-sizing:border-box;margin-bottom:10px;">
+        <option value="0">0回</option>
+        <option value="1">1回（2時間30分）</option>
+        <option value="2">2回（5時間）</option>
+      </select>
+      <label style="display:block;font-size:13px;font-weight:600;color:#555;margin-bottom:6px;">ツアー以外の仕事（事務所での引き継ぎ等の実時間）</label>
+      <input type="text" id="editExtraTime" placeholder="0:00" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;font-size:15px;box-sizing:border-box;">
+      <div style="font-size:11px;color:#888;margin-top:4px;">「1:30」のように時間:分で入力。いずれかを変えて保存すると、その日の内訳を確定し、月次再計算でも変わりません</div>
     </div>
     <div style="display:flex;gap:10px;">
       <button id="editSaveBtn" onclick="saveAttendanceEdit()" style="flex:1;padding:12px;background:#1a2340;color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;">保存</button>
